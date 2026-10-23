@@ -1,0 +1,7 @@
+Flow Video 0.1.0 - third-party components
+yt-dlp: Unlicense; official Windows PyInstaller binary includes third-party Python libraries and yt-dlp-ejs (see bundled upstream license files).
+Deno: MIT, https://github.com/denoland/deno/blob/main/LICENSE.md
+FFmpeg/FFprobe: Gyan essentials build, GPLv3; https://www.gyan.dev/ffmpeg/builds/ and https://ffmpeg.org/legal.html
+Tauri: MIT/Apache-2.0. React: MIT. Motion: MIT. Lucide: ISC.
+Full dependency versions are recorded in package-lock.json, Cargo.lock and engine-manifest.json.
+This local build is unsigned. License/source archive inventory will be recorded alongside acceptance evidence before distribution.

@@ -1,0 +1,27 @@
+{
+  "manifest_version": 3,
+  "name": "流光 · Edge 登录连接",
+  "version": "0.2.0",
+  "description": "仅将指定视频网站会话同步到本机流光下载器。",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAxcd17OYxrDD8UGxOoQN+LEwvn6k0g1zjIEguPwOxiAlrtjCHf6TA2LPpoH0cIfsA6kvOlKvtnly+MQbUuMy8vURqVAjZQeYhftyZcEMuyJ7YLMyBisia7lj63+3Gfk6EL64KHrOq8oTYEi9TA/S3p8a1OnZL+0B/QYxagvcxXzE5InH6kPtwZ3Iu/W9UlbjbuoLvrz2FwJ2m6X3G0WjfG2Dp5KIdzIiEbyS70ZtAv1bgJh+IOTtTtkjJ56IBTtTdIjhhy8wjkHlnAUC+jPLLGLDTlTFHJMC9S+izsgzaaBIvJ2r3VGyW1iPsuBwS4NgDgacbM5KsfRKLKkJ+B2g7dQIDAQAB",
+  "permissions": [
+    "cookies",
+    "nativeMessaging",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "https://*.bilibili.com/*",
+    "https://*.youtube.com/*",
+    "https://*.pornhub.com/*",
+    "https://*.douyin.com/*"
+  ],
+  "background": {
+    "service_worker": "background.mjs",
+    "type": "module"
+  },
+  "action": {
+    "default_popup": "popup.html"
+  },
+  "incognito": "not_allowed"
+}

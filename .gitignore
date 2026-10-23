@@ -1,0 +1,43 @@
+.tools/
+apps/desktop/node_modules/
+apps/desktop/dist/
+apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/resources/bin/
+apps/desktop/.cache/
+
+# Local tools, downloaded media, release packages and IDE state
+.idea/
+downloads/
+releases/
+__pycache__/
+*.py[cod]
+
+# Original personal scripts stay local (configured URLs and machine paths)
+/download.py
+/download_bilibili.py
+/main.py
+
+# Generated UI tests and Tauri schemas
+apps/desktop/test-results/
+apps/desktop/playwright-report/
+apps/desktop/src-tauri/gen/
+
+# Publish written acceptance notes only, never raw QA profiles/history/media
+docs/qa/*
+!docs/qa/*.md
+
+# Credentials and application data
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.sqlite
+*.sqlite3
+*.db
+*.sqlite3-*
+cookies.txt
+cookies*.txt
+*.log

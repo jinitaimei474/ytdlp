@@ -1,0 +1,13 @@
+import {test,expect} from '@playwright/test';
+async function setup(page:any,first=false){await page.addInitScript(({first}:any)=>{const calls:any[]=[];(window as any).calls=calls;const state={jobs:[],settings:{downloadDir:first?'':'D:\\Videos',preset:'sourceBest',autoCaptureEnabled:false},dataDir:'D:\\data',engines:{'yt-dlp':'fixture'}};(window as any).__TAURI_INTERNALS__={invoke:async(cmd:string,args:any)=>{calls.push({cmd,args});if(cmd==='snapshot')return state;if(cmd==='save_settings'){state.settings=args.settings;return}if(cmd==='prepare_download'){await new Promise(r=>setTimeout(r,150));return 'job-1'}if(cmd==='plugin:dialog|open')return 'D:\\Videos';return null},transformCallback:()=>1};},{first});await page.goto('/');}
+test('first launch cannot enable clipboard before choosing directory',async({page})=>{await setup(page,true);await expect(page.getByRole('button',{name:/自动模式/})).toBeDisabled();await expect(page.getByText('先为视频选一个家')).toBeVisible();});
+test('login settings explain unverified sessions and expose scoped controls',async({page})=>{
+ await setup(page);await page.getByRole('button',{name:'偏好设置',exact:true}).click();
+ await expect(page.getByRole('heading',{name:'网站登录'})).toBeVisible();
+ await expect(page.getByText('存在会话不代表登录有效或拥有会员权限。')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Bilibili 立即同步'})).toBeVisible();
+ await page.getByRole('button',{name:'Bilibili 立即同步'}).click();
+ await expect.poll(()=>page.evaluate(()=>(window as any).calls.some((c:any)=>c.cmd==='auth_control'&&c.args.site==='bilibili'&&c.args.action==='refresh'))).toBe(true);
+});
+test('manual parsing is single command and defaults to sourceBest',async({page})=>{await setup(page);await page.getByLabel('视频链接').fill('https://example.com/v');await page.getByRole('button',{name:'解析链接'}).dblclick();await expect.poll(()=>page.evaluate(()=>(window as any).calls.filter((c:any)=>c.cmd==='prepare_download').length)).toBe(1);expect(await page.evaluate(()=>(window as any).calls.find((c:any)=>c.cmd==='prepare_download').args.preset)).toBe('sourceBest');});
+for(const scale of [1,1.5,2])for(const theme of ['light','dark'] as const)test(`layout ${theme} ${scale*100}% with reduced motion`,async({page})=>{await page.setViewportSize({width:1120,height:760});await page.emulateMedia({colorScheme:theme,reducedMotion:'reduce'});await setup(page);await page.evaluate(s=>{document.documentElement.style.zoom=String(s)},scale);await expect(page.getByRole('button',{name:'解析链接'})).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBeTruthy();await page.screenshot({path:`../../docs/qa/ui-${theme}-${scale}.png`,fullPage:true});});

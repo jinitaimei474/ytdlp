@@ -1,0 +1,4 @@
+import {invoke} from '@tauri-apps/api/core';
+import type {Snapshot,Settings,Preset,DownloadOptions} from './contracts';
+export const backend={prepare:(url:string,preset:Preset)=>invoke<string>('prepare_download',{url,preset}),confirm:(id:string,preset:Preset,options:DownloadOptions,downloadDir:string)=>invoke<string>('confirm_download',{id,preset,options,downloadDir}),snapshot:()=>invoke<Snapshot>('snapshot'), settings:(settings:Settings)=>invoke('save_settings',{settings}), submit:(url:string,preset:Preset)=>invoke('submit',{url,preset}), action:(id:string,action:string)=>invoke('job_action',{id,action}), diagnostics:()=>invoke<string>('check_engines'),dismissNotice:(id:string)=>invoke('dismiss_notice',{id})};
+export const updates={check:()=>invoke<{version:string;notes:string}>('check_update'),install:()=>invoke<string>('install_update')};

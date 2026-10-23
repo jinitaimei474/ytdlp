@@ -1,0 +1,2 @@
+import {spawnSync} from 'node:child_process';import path from 'node:path';import fs from 'node:fs';
+const root=path.resolve(import.meta.dirname,'../../..');const local=path.join(root,'.tools/cargo/bin');const env={...process.env};if(fs.existsSync(local)){env.CARGO_HOME=path.join(root,'.tools/cargo');env.RUSTUP_HOME=path.join(root,'.tools/rustup');env.PATH=local+';'+env.PATH;}const result=spawnSync('cargo',['test','--manifest-path','src-tauri/Cargo.toml','--locked'],{stdio:'inherit',env});if(result.error)console.error(result.error.message);process.exit(result.status??1);

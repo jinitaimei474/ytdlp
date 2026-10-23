@@ -1,0 +1,9 @@
+{
+  "name": "app.flowvideo.bridge",
+  "description": "Flow Video Edge session bridge",
+  "path": "..\\flow-video.exe",
+  "type": "stdio",
+  "allowed_origins": [
+    "chrome-extension://pjeppmclfakmapnkbnkkokeiajninboe/"
+  ]
+}
