@@ -1,11 +1,14 @@
 # 流光 · Flow Video
 
-Windows 视频下载器，当前源码版本为 **0.3.1**。使用 Tauri 2、React、TypeScript 和 Rust，下载与媒体验证由 yt-dlp、FFmpeg、FFprobe 和 Deno 完成。
+Windows 视频下载器，当前源码版本为 **0.3.2**。使用 Tauri 2、React、TypeScript 和 Rust，下载与媒体验证由 yt-dlp、FFmpeg、FFprobe 和 Deno 完成。
+
+Windows x64 安装包、源码包、Edge 扩展和 SHA-256 校验清单见 [v0.3.2 Release](https://github.com/jinitaimei474/ytdlp/releases/tag/v0.3.2)。
 
 ## 功能
 
 - 手动解析链接，选择画质、字幕、简介和保存目录。
 - 剪贴板自动识别、下载队列、取消重试、历史记录和重复任务提示。
+- 同时处理2个任务，原生DASH/HLS下载使用4分片并发；具体收益取决于源协议和网络。
 - 默认选择最高可用原始画质，保留源编码和音轨；独立音视频合并为 MKV。
 - 引擎退出、最终文件和 FFprobe 流检查通过后才标记完成。
 - 可选 Edge 扩展与本地 Native Messaging 宿主同步指定站点会话。
@@ -21,6 +24,7 @@ Windows 视频下载器，当前源码版本为 **0.3.1**。使用 Tauri 2、Rea
 - [依赖与许可清单](docs/依赖清单.md)
 - [Windows 验收记录](docs/qa/windows-acceptance.md)
 - [v0.3.1 文件夹修复记录](docs/qa/folder-open-fix.md)
+- [v0.3.2 分片并发实测](docs/qa/fragment-concurrency-acceptance.md)
 
 验收文档记录的是当时的测试范围；引用的原始日志、数据库、浏览器资料和下载文件保留在本地，未公开上传。
 

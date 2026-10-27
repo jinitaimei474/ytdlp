@@ -407,21 +407,7 @@ impl Service {
         });
     }
     fn args(&self) -> Vec<String> {
-        vec![
-            "--ignore-config".into(),
-            "--no-plugin-dirs".into(),
-            "--no-playlist".into(),
-            "--no-warnings".into(),
-            "--socket-timeout".into(),
-            "20".into(),
-            "--retries".into(),
-            "2".into(),
-            "--no-js-runtimes".into(),
-            "--js-runtimes".into(),
-            format!("deno:{}", self.bin.join("deno.exe").display()),
-            "--ffmpeg-location".into(),
-            self.bin.to_string_lossy().into_owned(),
-        ]
+        engine_args(&self.bin)
     }
     fn execute(&self, id: &str, cancel: Arc<AtomicBool>) -> Result<(), String> {
         let manifest = if self.bin.join("manifest.json").is_file() {
@@ -1023,6 +1009,18 @@ pub fn verify(media: &Value, audio: bool) -> Result<(), String> {
     }
     Ok(())
 }
+fn engine_args(bin: &Path) -> Vec<String> {
+    vec![
+        "--ignore-config".into(), "--no-plugin-dirs".into(),
+        "--no-playlist".into(), "--no-warnings".into(),
+        "--socket-timeout".into(), "20".into(),
+        "--retries".into(), "2".into(),
+        "--concurrent-fragments".into(), "4".into(),
+        "--no-js-runtimes".into(), "--js-runtimes".into(),
+        format!("deno:{}", bin.join("deno.exe").display()),
+        "--ffmpeg-location".into(), bin.to_string_lossy().into_owned(),
+    ]
+}
 fn shell_open_target(p: &Path, reveal: bool) -> Result<PathBuf, String> {
     let file = PathBuf::from(p.to_string_lossy().replace('/', "\\"));
     if !file.is_absolute() {
@@ -1060,6 +1058,11 @@ fn open_file(p: &Path, reveal: bool) -> Result<(), String> {
 #[cfg(test)]
 mod folder_tests {
     use super::*;
+    #[test]
+    fn native_fragment_downloads_use_four_workers() {
+        let args = engine_args(Path::new(r"F:\bundled engines"));
+        assert!(args.windows(2).any(|pair| pair == ["--concurrent-fragments", "4"]));
+    }
     #[test]
     fn reveal_uses_recorded_files_parent_with_unicode_spaces_and_commas() {
         for (file, parent) in [

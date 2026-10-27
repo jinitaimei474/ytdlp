@@ -1,4 +1,4 @@
-# 流光 · Windows 视频下载器 v0.3.1
+# 流光 · Windows 视频下载器 v0.3.2
 
 Tauri 2 + React 桌面应用。源代码位于本目录；原工作区的三个 Python 脚本与 downloads 未修改。
 
@@ -11,6 +11,8 @@ v0.3.0 增加手动解析后的画质、字幕、简介及目录选择，自动�
 v0.3.1 修复历史卡片“文件夹”跳转到错误位置的问题，直接打开实际文件所在目录。详见 [文件夹修复验收](../../docs/qa/folder-open-fix.md)。
 
 ## 开发
+
+v0.3.2 保持两路任务，启用 yt-dlp 原生4分片并发；公网及故障验收见 [分片并发实测](../../docs/qa/fragment-concurrency-acceptance.md)。不对普通MP4直链承诺多连接加速。
 
 需要 Node、Rust MSVC、Microsoft C++ Build Tools 和 Windows SDK。当前机器的 Build Tools 主体在 `D:\BuildTools`；隔离 Rust 在工作区 `.tools`。这些仅是开发工具，不进入产品运行路径。
 

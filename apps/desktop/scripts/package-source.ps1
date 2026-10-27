@@ -1,4 +1,4 @@
-param([string]$Version='0.3.1', [string]$ReleaseDirectory='')
+param([string]$Version='0.3.2', [string]$ReleaseDirectory='')
 $appRoot=Split-Path $PSScriptRoot -Parent
 $root=Split-Path (Split-Path $appRoot -Parent) -Parent
 $out=if($ReleaseDirectory){Join-Path $root $ReleaseDirectory}else{Join-Path $root "releases/windows-v$Version"}
@@ -24,6 +24,7 @@ try{
  [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root 'docs/qa/site-failures-2026-10-22.md'),'docs/qa/site-failures-2026-10-22.md')|Out-Null
  [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root 'docs/qa/download-options-acceptance.md'),'docs/qa/download-options-acceptance.md')|Out-Null
  [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root 'docs/qa/folder-open-fix.md'),'docs/qa/folder-open-fix.md')|Out-Null
+ [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip,(Join-Path $root 'docs/qa/fragment-concurrency-acceptance.md'),'docs/qa/fragment-concurrency-acceptance.md')|Out-Null
 }finally{$zip.Dispose()}
 Compress-Archive -LiteralPath (Join-Path $appRoot 'extensions/edge') -DestinationPath (Join-Path $out "Flow-Video-$Version-edge-extension.zip")
 Get-ChildItem -LiteralPath $out -File | Where-Object {$_.Extension -in @('.exe','.zip')} | ForEach-Object { $hash=Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256; '{0}  {1}' -f $hash.Hash.ToLowerInvariant(),$_.Name } | Set-Content (Join-Path $out 'SHA256SUMS.txt')

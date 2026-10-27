@@ -1,8 +1,8 @@
-# 流光 0.3.1 · Edge 自动会话同步
+# 流光 0.3.2 · Edge 自动会话同步
 
 ## 一次性连接
 
-1. 安装 `Flow-Video-0.3.1-windows-x64-setup.exe`。使用原保存目录即可，升级保留任务历史。配套扩展仍为 0.2.0，功能未变化。
+1. 安装 `Flow-Video-0.3.2-windows-x64-setup.exe`。使用原保存目录即可，升级保留任务历史。配套扩展仍为 0.2.0，功能未变化。
 2. 在流光「偏好设置 → 网站登录 → 首次连接 Edge」中点击「打开扩展文件夹」。
 3. 在平时使用的 Edge 个人资料中打开 `edge://extensions`，开启开发人员模式，选择「加载解压缩的扩展」，选中上一步的 `edge-extension` 文件夹（文件夹内直接有 manifest.json）。
 4. 扩展名为「流光 · Edge 会话同步」，固定 ID 为 `pjeppmclfakmapnkbnkkokeiajninboe`。这是自用开发扩展，尚未上架 Edge 商店。不要移动安装目录中的扩展文件夹。
