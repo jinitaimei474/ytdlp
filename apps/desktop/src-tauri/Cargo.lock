@@ -1023,7 +1023,7 @@ dependencies = [
 
 [[package]]
 name = "flow-video"
-version = "0.3.2"
+version = "0.3.4"
 dependencies = [
  "reqwest 0.12.28",
  "rusqlite",

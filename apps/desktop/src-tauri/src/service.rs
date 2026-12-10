@@ -16,6 +16,7 @@ use std::{
 };
 use tauri::AppHandle;
 use tauri_plugin_notification::NotificationExt;
+use crate::diagnostics::{Stage, Engine, Cause};
 pub struct Service {
     pub db: Mutex<Connection>,
     pub data: PathBuf,
@@ -25,6 +26,8 @@ pub struct Service {
     pub canceled: Mutex<HashMap<String, Arc<AtomicBool>>>,
     pub probe: Mutex<()>,
     pub stopping: AtomicBool,
+    pub diagnostic_error: AtomicBool,
+    pub(crate) diagnostic_causes: Mutex<HashMap<String,(u64,Stage,Cause)>>,
     notice: Mutex<Option<Value>>,
 }
 pub fn now() -> u64 {
@@ -83,6 +86,7 @@ impl Service {
         fs::create_dir_all(&data).map_err(|e| e.to_string())?;
         let db = Connection::open(data.join("history.sqlite3")).map_err(|e| e.to_string())?;
         db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE IF NOT EXISTS jobs(id TEXT PRIMARY KEY, body TEXT NOT NULL); CREATE TABLE IF NOT EXISTS settings(id INTEGER PRIMARY KEY, body TEXT NOT NULL);").map_err(|e|e.to_string())?;
+        let diagnostic_error=crate::diagnostics::init(&db).is_err() || data.join("diagnostic-incomplete.flag").exists();
         let s = Arc::new(Self {
             db: Mutex::new(db),
             data,
@@ -92,12 +96,15 @@ impl Service {
             canceled: Mutex::new(HashMap::new()),
             probe: Mutex::new(()),
             stopping: AtomicBool::new(false),
+            diagnostic_error: AtomicBool::new(diagnostic_error),
+            diagnostic_causes: Mutex::new(HashMap::new()),
             notice: Mutex::new(None),
         });
         for mut j in s.jobs()? {
             if active(j["status"].as_str().unwrap_or("")) && j["status"] != "awaiting_options" {
                 j["status"] = json!("interrupted");
-                s.put(&j)?
+                s.put(&j)?;
+                s.diagnostic_lifecycle(j["id"].as_str().unwrap_or(""),"interrupted");
             }
         }
         Ok(s)
@@ -374,6 +381,7 @@ impl Service {
         Ok(id.into())
     }
     pub fn spawn(self: &Arc<Self>, id: String) {
+        self.note_stage(&id,Stage::Queue);
         let cancel = Arc::new(AtomicBool::new(false));
         self.canceled
             .lock()
@@ -398,11 +406,13 @@ impl Service {
             }
             if let Err(e) = s.execute(&id, cancel.clone()) {
                 if !cancel.load(Ordering::SeqCst) {
+                    s.track_diagnostic(s.diagnostic_failure(&id,&e));
                     let _ = s.patch(&id, "error", json!(process::redact(&e)));
                     let _ = s.patch(&id, "status", json!("failed"));
                 }
             }
             s.running.fetch_sub(1, Ordering::SeqCst);
+            s.diagnostic_causes.lock().unwrap().remove(&id);
             s.canceled.lock().unwrap().remove(&id);
         });
     }
@@ -410,6 +420,7 @@ impl Service {
         engine_args(&self.bin)
     }
     fn execute(&self, id: &str, cancel: Arc<AtomicBool>) -> Result<(), String> {
+        self.note_stage(id,Stage::Dependencies);
         let manifest = if self.bin.join("manifest.json").is_file() {
             self.bin.join("manifest.json")
         } else {
@@ -421,11 +432,13 @@ impl Service {
         crate::engine::integrity(&self.bin, &manifest)?;
         let j = self.get(id)?;
         let url = j["sourceUrl"].as_str().ok_or("URL 缺失")?;
+        self.note_stage(id,Stage::WaitingExtraction);
         let _probe = self.probe.lock().unwrap();
         if cancel.load(Ordering::SeqCst) {
             return Ok(());
         }
         self.patch(id, "status", json!("probing"))?;
+        self.note_stage(id,Stage::Session);
         let auth = crate::auth::AuthStore::open(&self.data)?;
         if let Some(site) = crate::auth::site_for_url(url) {
             let request = auth.request_refresh()?;
@@ -470,13 +483,16 @@ impl Service {
             "--".into(),
             url.into(),
         ]);
-        let out = process::run(
+        self.note_stage(id,Stage::Extract);
+        let out = process::run_observed(
             &self.bin.join("yt-dlp.exe"),
             &args,
             cancel.clone(),
             Duration::from_secs(45),
             |_| {},
+            |event| self.diagnostic_process(id,Engine::YtDlp,event),
         )?;
+        self.note_stage(id,Stage::Metadata);
         let info: Value = serde_json::from_str(&out).map_err(|_| "无法读取引擎元数据")?;
         if info.get("entries").is_some()
             || info["is_live"] == true
@@ -486,6 +502,7 @@ impl Service {
             )
         {
             self.patch(id, "status", json!("needs_input"))?;
+            self.diagnostic_warning(id,Cause::new("collection_or_live","解析结果为列表、合集或直播，需要人工选择。"));
             self.patch(
                 id,
                 "error",
@@ -526,6 +543,7 @@ impl Service {
         if j["configure"] == true {
             // Only safe metadata persists; signed media URLs and credentials stay in this worker.
             self.patch(id, "status", json!("awaiting_options"))?;
+            self.note_stage(id,Stage::AwaitingOptions);
             return Ok(());
         }
         let current = self.get(id)?;
@@ -553,9 +571,11 @@ impl Service {
                 )?;
                 self.duplicate_notice(&other);
                 self.patch(id, "status", json!("canceled"))?;
+                self.diagnostic_lifecycle(id,"duplicate");
                 return Ok(());
             }
         }
+        self.note_stage(id,Stage::Quality);
         let selection = quality::select(&info, j["preset"].as_str().unwrap_or("sourceBest"))?;
         self.patch(id, "mediaKey", json!(key))?;
         self.patch(id, "title", info["title"].clone())?;
@@ -565,12 +585,14 @@ impl Service {
         self.patch(id, "availableFormats", quality::formats(&info))?;
         drop(_probe);
         self.patch(id, "status", json!("pending"))?;
+        self.note_stage(id,Stage::UndoWindow);
         for _ in 0..20 {
             if cancel.load(Ordering::SeqCst) {
                 return Ok(());
             }
             std::thread::sleep(Duration::from_millis(100))
         }
+        self.note_stage(id,Stage::PrepareDirectory);
         let dir = PathBuf::from(j["downloadDir"].as_str().ok_or("保存目录缺失")?);
         let staging = dir.join(".flow-video").join(id);
         fs::create_dir_all(&staging).map_err(|e| format!("无法创建临时目录：{e}"))?;
@@ -605,8 +627,9 @@ impl Service {
             url.into(),
         ]);
         self.patch(id, "status", json!("downloading"))?;
+        self.note_stage(id,Stage::DownloadExtract);
         let mut output = None;
-        process::run(
+        process::run_observed(
             &self.bin.join("yt-dlp.exe"),
             &args,
             cancel.clone(),
@@ -617,17 +640,22 @@ impl Service {
                         let safe = json!({"downloaded_bytes":p["downloaded_bytes"],"total_bytes":p["total_bytes"],"total_bytes_estimate":p["total_bytes_estimate"],"speed":p["speed"],"eta":p["eta"]});
                         let _ = self.patch(id, "progress", safe);
                     }
+                } else if line.starts_with("FLOW_STATE downloading") {
+                    self.note_stage(id,Stage::Download);
                 } else if line.starts_with("FLOW_STATE postprocessing") {
+                    self.note_stage(id,Stage::Merge);
                     let _ = self.patch(id, "status", json!("postprocessing"));
                 } else if let Some(p) = line.strip_prefix("FLOW_OUTPUT ") {
                     output = serde_json::from_str::<String>(p).ok();
                 }
             },
+            |event| self.diagnostic_process(id,Engine::YtDlp,event),
         )?;
         if cancel.load(Ordering::SeqCst) {
             return Ok(());
         }
         self.patch(id, "status", json!("verifying"))?;
+        self.note_stage(id,Stage::FinalFile);
         let output = PathBuf::from(output.ok_or("引擎未报告最终文件")?);
         let extension = output
             .extension()
@@ -658,7 +686,8 @@ impl Service {
         if fs::metadata(&output).map_err(|e| e.to_string())?.len() == 0 {
             return Err("下载文件为空".into());
         }
-        let probe = process::run(
+        self.note_stage(id,Stage::Probe);
+        let probe = process::run_observed(
             &self.bin.join("ffprobe.exe"),
             &[
                 "-v".into(),
@@ -672,7 +701,9 @@ impl Service {
             cancel.clone(),
             Duration::from_secs(30),
             |_| {},
+            |event| self.diagnostic_process(id,Engine::Ffprobe,event),
         )?;
+        self.note_stage(id,Stage::ValidateMedia);
         let media: Value = serde_json::from_str(&probe).map_err(|_| "媒体校验结果无效")?;
         verify(&media, selection["audio"] == true)?;
         self.patch(id, "verifiedMedia", media.clone())?;
@@ -725,6 +756,7 @@ impl Service {
         let final_path = dir.join(name);
         self.patch(id, "status", json!("attachments"))?;
         let (extras, warnings) = self.fetch_extras(
+            id,
             &info,
             url,
             &options,
@@ -740,6 +772,7 @@ impl Service {
         if cancel.load(Ordering::SeqCst) {
             return Ok(());
         }
+        self.note_stage(id,Stage::Publish);
         publish(&output, &final_path)?;
         self.patch(id, "outputPath", json!(final_path.to_string_lossy()))?;
         let mut files = vec![];
@@ -751,12 +784,16 @@ impl Service {
         for (source, dest, kind) in extras {
             match publish(&source, &dest) {
                 Ok(()) => files.push(json!({"path":dest,"kind":kind})),
-                Err(_) => warnings.push(format!("{kind}保存失败，视频已保留；请检查空间或权限。")),
+                Err(e) => {
+                    self.diagnostic_warning(id,crate::diagnostics::classify(&e));
+                    warnings.push(format!("{kind}保存失败，视频已保留；请检查空间或权限。"));
+                }
             }
         }
         self.patch(id, "extraFiles", json!(files))?;
         self.patch(id, "warnings", json!(warnings))?;
         self.patch(id, "status", json!("completed"))?;
+        self.note_stage(id,Stage::Completed);
         drop(completion_guard);
         if let Some(app) = &self.app {
             let _ = app
@@ -770,6 +807,7 @@ impl Service {
     }
     fn fetch_extras(
         &self,
+        id: &str,
         info: &Value,
         url: &str,
         options: &Options,
@@ -782,6 +820,7 @@ impl Service {
         let mut files = vec![];
         let mut warnings = vec![];
         if options.description {
+            self.note_stage(id,Stage::Description);
             if let Some(description) = info["description"]
                 .as_str()
                 .filter(|d| !d.trim().is_empty())
@@ -797,9 +836,13 @@ impl Service {
                     Ok(()) => {
                         files.push((source, final_video.with_extension("txt"), "简介".into()))
                     }
-                    Err(_) => warnings.push("简介写入失败，请检查空间或权限。".into()),
+                    Err(e) => {
+                        self.diagnostic_warning(id,crate::diagnostics::classify(&e.to_string()));
+                        warnings.push("简介写入失败，请检查空间或权限。".into());
+                    }
                 }
             } else {
+                self.diagnostic_warning(id,Cause::new("description_missing","解析结果未提供视频简介。"));
                 warnings.push("网站未提供视频简介。".into())
             }
         }
@@ -820,14 +863,18 @@ impl Service {
                 }) {
                     langs.push(s.language.clone())
                 } else {
+                    self.note_stage(id,Stage::Subtitles);
+                    self.diagnostic_warning(id,Cause::new("subtitle_missing","所选字幕已不可用，视频继续保存。"));
                     warnings.push(format!("{} 字幕已不可用，视频仍正常保存。", s.language))
                 }
             }
             if langs.is_empty() {
                 continue;
             }
+            self.note_stage(id,Stage::Subtitles);
             let folder = staging.join(if automatic { "auto-subs" } else { "subs" });
-            if fs::create_dir_all(&folder).is_err() {
+            if let Err(e)=fs::create_dir_all(&folder) {
+                self.diagnostic_warning(id,crate::diagnostics::classify(&e.to_string()));
                 warnings.push("字幕目录不可写。".into());
                 continue;
             }
@@ -862,12 +909,13 @@ impl Service {
                 "--".into(),
                 url.into(),
             ]);
-            if let Err(e) = process::run(
+            if let Err(e) = process::run_observed(
                 &self.bin.join("yt-dlp.exe"),
                 &args,
                 cancel.clone(),
                 Duration::from_secs(180),
                 |_| {},
+                |event| self.diagnostic_process(id,Engine::YtDlp,event),
             ) {
                 warnings.push(format!(
                     "{}获取失败：{}",
@@ -903,6 +951,7 @@ impl Service {
                         format!("{lang} {}", if automatic { "自动字幕" } else { "字幕" }),
                     ));
                 } else {
+                    self.diagnostic_warning(id,Cause::new("subtitle_output_missing","字幕进程未生成有效文件。"));
                     warnings.push(format!("{lang} 字幕未生成有效文件。"))
                 }
             }
@@ -925,6 +974,7 @@ impl Service {
                 }
                 j["status"] = json!("canceled");
                 self.put(&j)?;
+                self.diagnostic_lifecycle(id,"canceled");
             }
             "retry" => {
                 if !matches!(status, "failed" | "canceled" | "interrupted") {
@@ -955,11 +1005,11 @@ impl Service {
                 if active(status) || self.canceled.lock().unwrap().contains_key(id) {
                     return Err("请先结束任务".into());
                 }
-                self.db
-                    .lock()
-                    .unwrap()
-                    .execute("DELETE FROM jobs WHERE id=?1", [id])
-                    .map_err(|e| e.to_string())?;
+                let mut db=self.db.lock().unwrap();
+                let tx=db.transaction().map_err(|e|e.to_string())?;
+                tx.execute("DELETE FROM diagnostic_events WHERE job_id=?1",[id]).map_err(|e|e.to_string())?;
+                tx.execute("DELETE FROM jobs WHERE id=?1", [id]).map_err(|e|e.to_string())?;
+                tx.commit().map_err(|e|e.to_string())?;
             }
             "deleteFile" | "open" | "reveal" | "revealExtras" => {
                 if active(status) {
@@ -990,13 +1040,19 @@ impl Service {
     }
     pub fn shutdown(&self) {
         self.stopping.store(true, Ordering::SeqCst);
-        for c in self.canceled.lock().unwrap().values() {
+        for (id,c) in self.canceled.lock().unwrap().iter() {
+            self.diagnostic_lifecycle(id,"shutdown");
             c.store(true, Ordering::SeqCst)
         }
         // Keep the app alive until workers have killed children and dropped leases.
         while !self.canceled.lock().unwrap().is_empty() {
             std::thread::sleep(Duration::from_millis(25));
         }
+    }
+    pub fn open_diagnostics_folder(&self)->Result<(),String>{
+        let dir=self.data.join("logs");
+        fs::create_dir_all(&dir).map_err(|_|"无法创建日志目录")?;
+        open_file(&dir,false).map_err(|_|"无法打开日志目录".into())
     }
 }
 pub fn verify(media: &Value, audio: bool) -> Result<(), String> {

@@ -20,11 +20,13 @@ __pycache__/
 # Generated UI tests and Tauri schemas
 apps/desktop/test-results/
 apps/desktop/playwright-report/
+output/playwright/
 apps/desktop/src-tauri/gen/
 
 # Publish written acceptance notes only, never raw QA profiles/history/media
 docs/qa/*
 !docs/qa/*.md
+!docs/qa/ui-v033-audit.mjs
 
 # Credentials and application data
 .env

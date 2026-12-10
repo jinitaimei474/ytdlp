@@ -27,7 +27,43 @@ pub fn run(
     args: &[String],
     cancel: Arc<AtomicBool>,
     timeout: Duration,
+    line: impl FnMut(&str),
+) -> Result<String, String> {
+    run_observed(exe,args,cancel,timeout,line,|_|{})
+}
+pub fn run_observed(
+    exe: &std::path::Path,
+    args: &[String],
+    cancel: Arc<AtomicBool>,
+    timeout: Duration,
+    line: impl FnMut(&str),
+    mut observe: impl FnMut(crate::diagnostics::ProcessEvent),
+) -> Result<String,String> {
+    use crate::diagnostics::{classify,ProcessEvent};
+    let start=Instant::now();
+    let mut exit_code=None;
+    let mut last_cause=None;
+    observe(ProcessEvent::Started);
+    let result=run_inner(exe,args,cancel,timeout,line,|event| {
+        if let ProcessEvent::Diagnostic{ref cause,warning:false}=event {
+            if cause.code!="unclassified" {last_cause=Some(cause.clone());}
+        }
+        observe(event);
+    },&mut exit_code);
+    let cause=result.as_ref().err().map(|e| {
+        if exit_code.is_none(){classify(e)}else{last_cause.unwrap_or_else(||classify(""))}
+    });
+    observe(ProcessEvent::Finished{exit_code,elapsed_ms:start.elapsed().as_millis() as u64,cause});
+    result
+}
+fn run_inner(
+    exe: &std::path::Path,
+    args: &[String],
+    cancel: Arc<AtomicBool>,
+    timeout: Duration,
     mut line: impl FnMut(&str),
+    mut observe: impl FnMut(crate::diagnostics::ProcessEvent),
+    exit_code: &mut Option<i32>,
 ) -> Result<String, String> {
     let mut command = Command::new(exe);
     command
@@ -67,26 +103,15 @@ pub fn run(
     let out = child.stdout.take().unwrap();
     let err = child.stderr.take().unwrap();
     let tx2 = tx.clone();
-    let reader = std::thread::spawn(move || {
-        for s in BufReader::new(out).lines().map_while(Result::ok) {
-            if tx.send((false, s)).is_err() {
-                break;
-            }
-        }
-    });
-    let errors = std::thread::spawn(move || {
-        for s in BufReader::new(err).lines().map_while(Result::ok) {
-            if tx2.send((true, s)).is_err() {
-                break;
-            }
-        }
-    });
+    let reader = std::thread::spawn(move || read_pipe(out, false, tx));
+    let errors = std::thread::spawn(move || read_pipe(err, true, tx2));
     let start = Instant::now();
     let mut stdout = String::new();
     let mut stderr = String::new();
     let result = loop {
         while let Ok((error, s)) = rx.try_recv() {
             if error {
+                observe(crate::diagnostics::ProcessEvent::Diagnostic{cause:crate::diagnostics::classify(&s),warning:s.starts_with("WARNING:")});
                 if stderr.len() < 16000 {
                     stderr.push_str(&redact(&s));
                     stderr.push('\n')
@@ -118,6 +143,7 @@ pub fn run(
     let _ = errors.join();
     for (error, s) in rx.try_iter() {
         if error {
+            observe(crate::diagnostics::ProcessEvent::Diagnostic{cause:crate::diagnostics::classify(&s),warning:s.starts_with("WARNING:")});
             if stderr.len() < 16000 {
                 stderr.push_str(&redact(&s));
                 stderr.push('\n')
@@ -131,6 +157,7 @@ pub fn run(
         }
     }
     let status = result?;
+    *exit_code=status.code();
     if !status.success() {
         return Err(if stderr.trim().is_empty() {
             format!("引擎退出：{status}")
@@ -139,6 +166,21 @@ pub fn run(
         });
     }
     Ok(stdout)
+}
+fn read_pipe(pipe: impl std::io::Read, error: bool, tx: mpsc::Sender<(bool, String)>) {
+    // Windows tools may mix encodings. Invalid UTF-8 must not close the pipe
+    // and discard all later structured progress or failure diagnostics.
+    for bytes in BufReader::new(pipe).split(b'\n') {
+        let bytes = match bytes {
+            Ok(v) => v,
+            Err(_) => {
+                let _ = tx.send((true, "无法读取引擎输出管道".into()));
+                break;
+            }
+        };
+        let text = String::from_utf8_lossy(&bytes).trim_end_matches('\r').to_owned();
+        if tx.send((error, text)).is_err() { break; }
+    }
 }
 pub fn redact(s: &str) -> String {
     s.lines()

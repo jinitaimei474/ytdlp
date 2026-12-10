@@ -2,6 +2,7 @@ pub mod auth;
 pub mod auth_host;
 pub mod clipboard;
 pub mod download_options;
+pub mod diagnostics;
 mod engine;
 pub mod process;
 pub mod quality;
@@ -52,6 +53,19 @@ fn dismiss_notice(state: State<AppState>, id: String) {
 #[tauri::command]
 fn job_action(state: State<AppState>, id: String, action: String) -> Result<(), String> {
     state.service.action(&id, &action)
+}
+#[tauri::command]
+fn task_diagnostics(state:State<AppState>,id:String)->Result<Value,String>{
+    state.service.diagnostics(&id)
+}
+#[tauri::command]
+async fn export_task_diagnostics(state:State<'_,AppState>,id:String)->Result<String,String>{
+    let service=state.service.clone();
+    tauri::async_runtime::spawn_blocking(move||service.export_diagnostics(&id)).await.map_err(|_|"日志导出任务失败")?
+}
+#[tauri::command]
+fn open_diagnostics_folder(state:State<AppState>)->Result<(),String>{
+    state.service.open_diagnostics_folder()
 }
 #[tauri::command]
 fn auth_status(state: State<AppState>) -> Result<Value, String> {
@@ -223,6 +237,9 @@ pub fn run() {
             confirm_download,
             dismiss_notice,
             job_action,
+            task_diagnostics,
+            export_task_diagnostics,
+            open_diagnostics_folder,
             check_engines,
             check_update,
             install_update,

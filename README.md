@@ -1,8 +1,12 @@
 # 流光 · Flow Video
 
-Windows 视频下载器，当前源码版本为 **0.3.2**。使用 Tauri 2、React、TypeScript 和 Rust，下载与媒体验证由 yt-dlp、FFmpeg、FFprobe 和 Deno 完成。
+Windows 视频下载器，当前源码版本为 **0.3.4**。使用 Tauri 2、React、TypeScript 和 Rust，下载与媒体验证由 yt-dlp、FFmpeg、FFprobe 和 Deno 完成。
 
-Windows x64 安装包、源码包、Edge 扩展和 SHA-256 校验清单见 [v0.3.2 Release](https://github.com/jinitaimei474/ytdlp/releases/tag/v0.3.2)。
+Windows x64 安装包、源码包、Edge 扩展和 SHA-256 校验清单见 [v0.3.4 Release](https://github.com/jinitaimei474/ytdlp/releases/tag/v0.3.4)。
+
+v0.3.4 增加按任务与尝试次数保存的阶段诊断、失败分类和脱敏日志导出。操作见 [下载日志说明](docs/下载日志说明.md)，验证范围见 [诊断验收](docs/qa/download-diagnostics-acceptance.md)。
+
+v0.3.3 优化深浅色对比、任务层次和抽屉动效，详见 [UI 验收](docs/qa/ui-refinement-acceptance.md)。
 
 ## 功能
 
